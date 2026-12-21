@@ -1,1 +1,0 @@
-### Testing git connection from DB community edition
