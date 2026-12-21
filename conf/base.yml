@@ -1,0 +1,57 @@
+# Shared base configuration for ns_delay.
+# Environment-specific values (env, databricks.catalog, volume_schema, volume_name,
+# and environment-prefixed schema names) MUST be supplied by an environment overlay
+# such as conf/dev.yml.
+
+project:
+  name: ns_delay
+  version: "0.1.0"
+
+databricks:
+  volume_paths:
+    ns_services: ns_services
+    weather: weather
+    snapshots: snapshots
+
+schemas:
+  bronze: bronze
+  silver: silver
+  gold: gold
+  ops: ops
+
+tables:
+  # Bronze layer
+  bronze_services: services
+  bronze_weather_hourly: weather_hourly
+  # Silver layer
+  silver_services: services
+  silver_weather_hourly: weather_hourly
+  silver_station_weather_map: station_weather_map
+  # Gold layer
+  gold_dim_station: dim_station
+  gold_dim_date: dim_date
+  gold_fact_stop_event: fact_stop_event
+  gold_daily_summary_by_station: daily_summary_by_station
+  gold_daily_summary_by_service: daily_summary_by_service
+  gold_daily_summary_by_time_period: daily_summary_by_time_period
+  gold_delay_rate_by_context: delay_rate_by_context
+  # Ops layer
+  ops_run_log: run_log
+  ops_dq_results: dq_results
+  ops_ingest_ledger: ingest_ledger
+
+pipeline:
+  timezone: Europe/Amsterdam
+  delay_threshold_minutes: 3
+  morning_peak:
+    start: "06:30"
+    end: "09:00"
+  evening_peak:
+    start: "16:00"
+    end: "18:30"
+  weather_source: knmi
+  wilson_confidence_level: 0.95
+
+logging:
+  level: INFO
+  json_format: false

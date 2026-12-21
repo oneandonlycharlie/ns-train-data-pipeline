@@ -1,0 +1,19 @@
+# Development environment overlay for ns_delay.
+# Exact Unity Catalog catalog/schema/volume names are provisional and will be
+# finalized after Block #2 (Platform & Data Source Feasibility Verification).
+
+env: dev
+
+databricks:
+  catalog: workspace
+  volume_schema: dev_bronze
+  volume_name: raw_files
+
+schemas:
+  bronze: dev_bronze
+  silver: dev_silver
+  gold: dev_gold
+  ops: dev_ops
+
+logging:
+  level: DEBUG
