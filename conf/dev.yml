@@ -9,6 +9,8 @@ databricks:
   # <catalog>.<schema>.<table>). Named "workspace" by Databricks, but distinct from
   # the Workspace compute/UI environment itself.
   catalog: workspace
+  # Unity Catalog Volume coordinates for raw/non-tabular landing files, resolving to
+  # /Volumes/<catalog>/<volume_schema>/<volume_name> (combined with volume_paths in base.yml).
   volume_schema: dev_bronze
   volume_name: raw_files
 

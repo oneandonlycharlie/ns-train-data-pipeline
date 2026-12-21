@@ -8,10 +8,12 @@ project:
   version: "0.1.0"
 
 databricks:
+  # Relative subdirectories under the Unity Catalog Volume root
+  # (/Volumes/<catalog>/<volume_schema>/<volume_name>) for organizing raw landing files.
   volume_paths:
-    ns_services: ns_services
-    weather: weather
-    snapshots: snapshots
+    ns_services: ns_services  # Raw NS train service files (e.g., CSV/GZ)
+    weather: weather          # Raw hourly weather data files (KNMI / Open-Meteo)
+    snapshots: snapshots      # Point-in-time snapshot and export files
 
 schemas:
   bronze: bronze
