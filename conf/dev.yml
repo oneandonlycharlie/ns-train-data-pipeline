@@ -5,10 +5,15 @@
 env: dev
 
 databricks:
+  # Default Unity Catalog catalog name in Databricks Free Edition (3-level namespace:
+  # <catalog>.<schema>.<table>). Named "workspace" by Databricks, but distinct from
+  # the Workspace compute/UI environment itself.
   catalog: workspace
   volume_schema: dev_bronze
   volume_name: raw_files
 
+# Unity Catalog schemas (synonymous with Spark SQL databases).
+# Prefixed with dev_ to isolate environments within the single default catalog.
 schemas:
   bronze: dev_bronze
   silver: dev_silver
