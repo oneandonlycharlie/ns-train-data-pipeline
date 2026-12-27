@@ -44,7 +44,6 @@ targets:
     mode: development
     default: true
     workspace:
-      # 换成你 Free Edition 的地址，或者删掉这行让 CLI 自动用 auth login 的默认地址
       host: https://dbc-e8b8d74e-73b3.cloud.databricks.com
     variables:
       env: dev
