@@ -36,15 +36,9 @@ def _minimal_dev() -> dict[str, Any]:
     return {
         "env": "dev",
         "databricks": {
-            "catalog": "workspace",
-            "volume_schema": "dev_bronze",
+            "catalog": "ns_delay_dev",
+            "volume_schema": "bronze",
             "volume_name": "raw_files",
-        },
-        "schemas": {
-            "bronze": "dev_bronze",
-            "silver": "dev_silver",
-            "gold": "dev_gold",
-            "ops": "dev_ops",
         },
     }
 
@@ -55,30 +49,32 @@ class TestRealRepoConfig:
     def test_load_dev_config_from_repo(self, dev_config: AppConfig) -> None:
         assert dev_config.env == "dev"
         assert dev_config.project.name == "ns_delay"
-        assert dev_config.databricks.catalog == "workspace"
-        assert dev_config.databricks.volume_root == "/Volumes/workspace/dev_bronze/raw_files"
+        assert dev_config.databricks.catalog == "ns_delay_dev"
+        assert dev_config.databricks.volume_schema == "bronze"
+        assert dev_config.databricks.volume_name == "raw_files"
+        assert dev_config.databricks.volume_root == "/Volumes/ns_delay_dev/bronze/raw_files"
         assert (
             dev_config.databricks.resolve_volume_path(dev_config.databricks.volume_paths.ns_services)
-            == "/Volumes/workspace/dev_bronze/raw_files/ns_services"
+            == "/Volumes/ns_delay_dev/bronze/raw_files/ns_services"
         )
-        assert dev_config.schemas.bronze == "dev_bronze"
-        assert dev_config.schemas.silver == "dev_silver"
-        assert dev_config.schemas.gold == "dev_gold"
-        assert dev_config.schemas.ops == "dev_ops"
+        assert dev_config.schemas.bronze == "bronze"
+        assert dev_config.schemas.silver == "silver"
+        assert dev_config.schemas.gold == "gold"
+        assert dev_config.schemas.ops == "ops"
         assert dev_config.schemas.quarantine is None
         assert dev_config.pipeline.timezone == "Europe/Amsterdam"
         assert dev_config.pipeline.delay_threshold_minutes == 3
         assert dev_config.logging.level == "DEBUG"
 
     def test_fqn_and_table_fqn_helpers(self, dev_config: AppConfig) -> None:
-        assert dev_config.fqn("ops", "run_log") == "workspace.dev_ops.run_log"
-        assert dev_config.table_fqn("bronze_services") == "workspace.dev_bronze.services"
-        assert dev_config.table_fqn("silver_services") == "workspace.dev_silver.services"
+        assert dev_config.fqn("ops", "run_log") == "ns_delay_dev.ops.run_log"
+        assert dev_config.table_fqn("bronze_services") == "ns_delay_dev.bronze.services"
+        assert dev_config.table_fqn("silver_services") == "ns_delay_dev.silver.services"
         assert (
             dev_config.table_fqn("gold_fact_stop_event")
-            == "workspace.dev_gold.fact_stop_event"
+            == "ns_delay_dev.gold.fact_stop_event"
         )
-        assert dev_config.table_fqn("ops_dq_results") == "workspace.dev_ops.dq_results"
+        assert dev_config.table_fqn("ops_dq_results") == "ns_delay_dev.ops.dq_results"
 
     def test_unconfigured_quarantine_layer_raises_clear_error(self, dev_config: AppConfig) -> None:
         with pytest.raises(ConfigValidationError, match="schemas.quarantine"):
@@ -111,12 +107,12 @@ class TestConfigLayeringAndEnvVars:
             overrides={
                 "databricks": {"catalog": "custom_cat"},
                 "pipeline": {"delay_threshold_minutes": 5},
-                "schemas": {"quarantine": "dev_quarantine"},
+                "schemas": {"quarantine": "quarantine"},
             },
         )
         assert cfg.databricks.catalog == "custom_cat"
         assert cfg.pipeline.delay_threshold_minutes == 5
-        assert cfg.fqn("quarantine", "services") == "custom_cat.dev_quarantine.services"
+        assert cfg.fqn("quarantine", "services") == "custom_cat.quarantine.services"
         # Non-overridden sibling keys from dev.yml remain intact
         assert cfg.databricks.volume_name == "raw_files"
 
@@ -127,7 +123,7 @@ class TestConfigLayeringAndEnvVars:
         monkeypatch.setenv("NS_DELAY_CONFIG_DIR", str(conf_dir))
         cfg = load_config()
         assert cfg.env == "dev"
-        assert cfg.databricks.catalog == "workspace"
+        assert cfg.databricks.catalog == "ns_delay_dev"
 
 
 class TestConfigValidationErrors:
@@ -155,7 +151,7 @@ class TestConfigValidationErrors:
             ("databricks.volume_name", lambda b, d: d["databricks"].pop("volume_name")),
             (
                 "schemas.bronze",
-                lambda b, d: (b["schemas"].pop("bronze"), d["schemas"].pop("bronze")),
+                lambda b, d: b["schemas"].pop("bronze"),
             ),
         ],
     )

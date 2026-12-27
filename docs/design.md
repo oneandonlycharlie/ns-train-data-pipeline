@@ -1,7 +1,7 @@
 # `ns_delay` — Technical Design Document (v1)
 
-> **Status**: v1 (Block `#1` — Repo Skeleton, Naming Conventions & Config Layer).
-> Exact Unity Catalog catalog, schema, and Volume coordinates are provisional until verified on Databricks Free Edition in **Block `#2`** (`docs/feasibility.md`).
+> **Status**: v1 (Block `#1` — Repo Skeleton, Naming Conventions & Config Layer; updated after Block `#2` platform verification).
+> Unity Catalog coordinates (`ns_delay_dev` catalog, clean `bronze`/`silver`/`gold`/`ops` schemas, `/Volumes/ns_delay_dev/bronze/raw_files`), multi-catalog support in Databricks Free Edition, outbound NS/KNMI access, Databricks Secrets (`ns-delay`), 100% free-tier operation, and Lakebase smoke test are verified in **Block `#2`** (`docs/feasibility.md`).
 
 ## 1. Architecture Overview
 
@@ -77,20 +77,25 @@ utils       ──► (stdlib, logging, pure helpers ONLY — no ns_delay subpac
   ```
 
 ### Environment Isolation Strategy
-- Logical layers are **`bronze`**, **`silver`**, **`gold`**, **`ops`** (and optional **`quarantine`** in `#46`).
-- Because Databricks Free Edition typically provides a single workspace/catalog, environments are isolated via schema prefixes configured in `conf/<env>.yml`:
-  - `dev` (`conf/dev.yml`): `dev_bronze`, `dev_silver`, `dev_gold`, `dev_ops`
-  - `prod` (future `conf/prod.yml`): `bronze`, `silver`, `gold`, `ops` (or `prod_*`, finalized after `#2` / `#37`)
-- Table names stay identical across environments (e.g., `services`, `fact_stop_event`, `run_log`).
+- Databricks Free Edition is **single workspace, multi-catalog supported** (verified in Block `#2`).
+- Environments are isolated at the **Unity Catalog catalog level** configured in `conf/<env>.yml`:
+  - `dev` (`conf/dev.yml`): `ns_delay_dev` (e.g., `ns_delay_dev.bronze.*`, `ns_delay_dev.silver.*`, `ns_delay_dev.gold.*`, `ns_delay_dev.ops.*`)
+  - `prod` (future `conf/prod.yml`, Stage F / `#37`): `ns_delay_prod` (e.g., `ns_delay_prod.bronze.*`, `ns_delay_prod.silver.*`, `ns_delay_prod.gold.*`, `ns_delay_prod.ops.*`)
+- Logical layer schemas stay clean and identical across catalogs: **`bronze`**, **`silver`**, **`gold`**, **`ops`** (and optional **`quarantine`** in `#46`), inherited from `conf/base.yml`.
+- Catalogs are provisioned with `CREATE CATALOG IF NOT EXISTS ns_delay_dev` (and `CREATE CATALOG IF NOT EXISTS ns_delay_prod` in Stage F) using Databricks Free Edition default managed storage.
+- Table names stay identical across environments (e.g., `ns_delay_dev.bronze.services` / `ns_delay_prod.bronze.services`, `fact_stop_event`, `run_log`).
 
 ### Unity Catalog Volume Conventions
-- Root path: `/Volumes/<catalog>/<volume_schema>/<volume_name>` (e.g., `/Volumes/workspace/dev_bronze/raw_files` in `dev`, provisional until `#2`).
+- Root path: `/Volumes/<catalog>/<volume_schema>/<volume_name>` (`/Volumes/ns_delay_dev/bronze/raw_files` in `dev`; `/Volumes/ns_delay_prod/bronze/raw_files` in `prod`, finalized in `#2`).
+- **Serverless staging rule (`#2`)**: Databricks Free Edition serverless compute disallows local `/tmp` staging; downloads and archive extraction must stream directly into Unity Catalog Volume paths.
 - Subdirectories (configured under `databricks.volume_paths`):
-  - `ns_services/` — monthly NS train CSV files (final file naming convention confirmed in `#5`, e.g., `services-YYYY-MM.csv`).
-  - `weather/` — raw KNMI or Open-Meteo hourly weather downloads (`#9`).
-  - `snapshots/` — exported Gold Parquet snapshots for v1.0 dashboard & Lakebase fallback (`#16`, `#29`).
+  - `ns_services/` — monthly NS train CSV files (final file naming convention confirmed in `#5`, e.g., `services-YYYY-MM.csv` or `.csv.gz`).
+  - `weather/` — raw KNMI hourly weather downloads (`#9`; Open-Meteo fallback).
+  - `snapshots/` — exported Gold Parquet snapshots for v1.0 dashboard & Lakebase auto-suspend fallback (`#16`, `#29`).
 
 ### Draft Table Inventory
+
+Resolved 3-part Unity Catalog names follow `<catalog>.<layer>.<table>` (e.g., `ns_delay_dev.bronze.services`, `ns_delay_dev.gold.fact_stop_event` in `dev`; `ns_delay_prod.<layer>.<table>` in `prod`):
 
 | Layer | Logical Key (`tables.*`) | Table Name | Planned Block | Purpose / Grain |
 | :---- | :----------------------- | :--------- | :------------ | :-------------- |
@@ -118,14 +123,14 @@ utils       ──► (stdlib, logging, pure helpers ONLY — no ns_delay subpac
 ### File Location & Layering Order
 All non-secret configuration lives in `conf/` as YAML files, merged in ascending precedence:
 
-1. **`conf/base.yml`** — shared cross-environment defaults (project metadata, logical table names, Volume subpaths, domain parameters, logging defaults). Deliberately omits environment-specific required fields (`env`, `databricks.catalog`, `databricks.volume_schema`, `databricks.volume_name`) so running without an explicit environment fails fast.
-2. **`conf/<env>.yml`** (e.g., `conf/dev.yml`) — environment overlay supplying `env`, Unity Catalog coordinates, environment-prefixed schema names, and env-specific overrides (such as log level).
+1. **`conf/base.yml`** — shared cross-environment defaults (project metadata, clean logical layer schemas `bronze`/`silver`/`gold`/`ops`, logical table names, Volume subpaths, domain parameters, logging defaults). Deliberately omits environment-specific required fields (`env`, `databricks.catalog`, `databricks.volume_schema`, `databricks.volume_name`) so running without an explicit environment fails fast.
+2. **`conf/<env>.yml`** (e.g., `conf/dev.yml`) — environment overlay supplying `env`, environment-specific Unity Catalog coordinates (`databricks.catalog`, `volume_schema`, `volume_name`), and env-specific overrides (such as log level). Clean layer schemas (`bronze`, `silver`, `gold`, `ops`) are inherited from `conf/base.yml`.
 3. **Runtime `overrides`** (optional Python mapping passed to `load_config(..., overrides=...)`) — allows Databricks Job parameters or tests to override individual keys cleanly without mutating YAML files.
 
 ### Environment Variables
 - `NS_DELAY_ENV`: default environment name used by `load_config()` when `env` is not passed explicitly.
 - `NS_DELAY_CONFIG_DIR`: optional override for the `conf/` directory path (useful in tests or workspace bundle execution).
-- **Secrets policy**: Secrets and credentials must **never** be stored in `conf/*.yml` or committed to git. Use Databricks Secrets (verified in `#2`) or GitHub Actions Secrets (`#32`). Local `.env*` and `*.local.yml` files are gitignored.
+- **Secrets policy**: Secrets and credentials must **never** be stored in `conf/*.yml` or committed to git. Use Databricks Secrets (`ns-delay` scope, verified in `#2`) for workspace jobs, GitHub Actions Secrets (`#32`) for CI/CD, and Streamlit Secrets (`#19`, `#29`) for the public dashboard. Local `.env*` and `*.local.yml` files are gitignored.
 
 ### Config Key Reference (`AppConfig`)
 
@@ -134,18 +139,18 @@ All non-secret configuration lives in `conf/` as YAML files, merged in ascending
 | `project.name` | `str` (snake_case) | Yes | `base.yml` | Package/project identifier (`ns_delay`). |
 | `project.version` | `str` | Default `"0.1.0"` | `base.yml` | Semantic version of the pipeline config/package. |
 | `env` | `"dev" \| "prod" \| "test"` | Yes | `<env>.yml` | Target execution environment. |
-| `databricks.catalog` | `str` (snake_case) | Yes | `<env>.yml` | Unity Catalog catalog name (finalized in `#2`). |
-| `databricks.volume_schema` | `str` (snake_case) | Yes | `<env>.yml` | Schema hosting the raw landing Volume. |
-| `databricks.volume_name` | `str` (snake_case) | Yes | `<env>.yml` | Unity Catalog Volume name. |
+| `databricks.catalog` | `str` (snake_case) | Yes | `<env>.yml` | Unity Catalog catalog name (`ns_delay_dev` in `dev`, `ns_delay_prod` in `prod`; finalized in `#2`). |
+| `databricks.volume_schema` | `str` (snake_case) | Yes | `<env>.yml` | Schema hosting the raw landing Volume (`bronze`). |
+| `databricks.volume_name` | `str` (snake_case) | Yes | `<env>.yml` | Unity Catalog Volume name (`raw_files`). |
 | `databricks.volume_paths.*` | `str` (relative paths) | Defaults set | `base.yml` | Subpaths (`ns_services`, `weather`, `snapshots`) under `volume_root`. |
-| `schemas.{bronze,silver,gold,ops}` | `str` (snake_case) | Yes | `base.yml` + `<env>.yml` | Target Unity Catalog schema per logical layer. |
+| `schemas.{bronze,silver,gold,ops}` | `str` (snake_case) | Yes | `base.yml` (overridable in `<env>.yml`) | Target Unity Catalog schema per logical layer (`bronze`, `silver`, `gold`, `ops`). |
 | `schemas.quarantine` | `str \| null` | Optional (`None`) | `<env>.yml` (`#46`) | Optional quarantine schema name. |
 | `tables.*` | `str` (snake_case) | Defaults set | `base.yml` | Logical Delta table names (see inventory above). |
 | `pipeline.timezone` | IANA `str` | Default `"Europe/Amsterdam"` | `base.yml` | Local railway timezone used for DST-safe UTC conversion & peak flags. |
 | `pipeline.delay_threshold_minutes` | `int >= 0` | Default `3` | `base.yml` | Threshold in minutes for classifying a stop as delayed (`#8`). |
 | `pipeline.morning_peak.{start,end}` | `HH:MM` | Default `06:30`–`09:00` | `base.yml` | Morning peak window (`#14`). |
 | `pipeline.evening_peak.{start,end}` | `HH:MM` | Default `16:00`–`18:30` | `base.yml` | Evening peak window (`#14`). |
-| `pipeline.weather_source` | `"knmi" \| "open_meteo"` | Default `"knmi"` | `base.yml` | Weather provider selected in `#9`. |
+| `pipeline.weather_source` | `"knmi" \| "open_meteo"` | Default `"knmi"` | `base.yml` | Weather provider (`knmi` confirmed in `#2`; `open_meteo` fallback; ingested in `#9`). |
 | `pipeline.wilson_confidence_level` | `0 < float < 1` | Default `0.95` | `base.yml` | Confidence level for Wilson intervals (`#16`). |
 | `logging.level` | Log level string | Default `"INFO"` | `base.yml` / `<env>.yml` | Standard Python log level. |
 | `logging.json_format` | `bool` | Default `false` | `base.yml` | Toggle structured JSON logs (`#3`). |

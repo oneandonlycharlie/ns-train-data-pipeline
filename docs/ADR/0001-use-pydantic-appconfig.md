@@ -11,7 +11,7 @@
 
 ## Context
 
-The `ns_delay` pipeline runs across multiple execution contexts: local unit tests (without a Databricks cluster), `dev`, and `prod` on Databricks Free Edition. Because Databricks Free Edition typically provides a single workspace and catalog, environment isolation relies on schema prefixes (e.g., `dev_bronze` vs. `bronze`), and exact Unity Catalog coordinates are provisional until verified in Block `#2`.
+The `ns_delay` pipeline runs across multiple execution contexts: local unit tests (without a Databricks cluster), `dev`, and `prod` on Databricks Free Edition. Databricks Free Edition provides a single workspace with multi-catalog support (verified in Block `#2`), so environment isolation uses dedicated catalogs (`ns_delay_dev` for `dev`, `ns_delay_prod` for `prod`) with clean layer schemas (`bronze`, `silver`, `gold`, `ops`).
 
 Every pipeline task also needs consistent access to:
 - Unity Catalog coordinates (`catalog`, layer `schemas`, logical `tables`, and landing `Volumes` paths)
@@ -39,7 +39,7 @@ We adopt **Option 3**: represent all non-secret runtime configuration as a stric
 Key design rules:
 1. **Three-layer precedence**:
    - `conf/base.yml` holds cross-environment defaults and intentionally omits environment-specific required fields (`env`, `databricks.catalog`, `volume_schema`, `volume_name`) so running without an explicit environment fails fast.
-   - `conf/<env>.yml` (e.g., `conf/dev.yml`) supplies environment-specific Unity Catalog coordinates, prefixed schema names, and overrides.
+   - `conf/<env>.yml` (e.g., `conf/dev.yml`) supplies environment-specific Unity Catalog coordinates (`databricks.catalog`, `volume_schema`, `volume_name`) and overrides, inheriting clean layer schemas (`bronze`, `silver`, `gold`, `ops`) from `conf/base.yml`.
    - Optional runtime `overrides` allow Databricks Job parameters or tests to override individual keys without mutating YAML files.
 2. **Strict validation and immutability**:
    - All config models inherit from `_StrictModel` with `ConfigDict(extra="forbid", frozen=True)`. Unknown or misspelled YAML keys raise `ConfigValidationError` immediately, and loaded configs cannot be mutated at runtime.
@@ -57,7 +57,7 @@ Key design rules:
 ### Positive
 - **Fail-fast safety**: YAML typos, missing environment files, or out-of-range business parameters fail locally in milliseconds before touching cloud compute or Delta tables.
 - **Zero-code environment switching**: Switching between `dev`, `prod`, and `test` requires only changing the environment overlay (`load_config(env=...)`), preventing accidental cross-environment writes.
-- **Easy refactoring after Block `#2`**: Provisional Unity Catalog catalog/schema/Volume names can be finalized in `conf/dev.yml` without touching any pipeline code.
+- **Easy refactoring after Block `#2`**: Provisional Unity Catalog catalog/schema/Volume names can be finalized in `conf/<env>.yml` (e.g., adopting catalog-level isolation with `ns_delay_dev` / `ns_delay_prod` and clean schemas) without touching any pipeline code.
 - **High testability**: Unit tests can construct or override `AppConfig` cleanly without filesystem or Databricks side effects.
 
 ### Tradeoffs
