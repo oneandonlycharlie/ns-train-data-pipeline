@@ -1,0 +1,64 @@
+# Databricks Asset Bundle configuration for ns_delay (Block #3).
+# Builds directly on the starter configuration in databricks.yaml (renamed to
+# databricks.yml as required by the Databricks CLI).
+#
+# Environment isolation follows Option A (multi-catalog isolation verified in Block #2):
+#   - dev  -> catalog ns_delay_dev  (conf/dev.yml)
+#   - prod -> catalog ns_delay_prod (future conf/prod.yml, Stage F / Block #37)
+# Never store tokens, passwords, or secrets in this file.
+
+bundle:
+  name: data_pipeline
+
+include:
+  - resources/*.yml
+
+sync:
+  include:
+    - src/**
+    - conf/**
+    - notebooks/**
+  # Note: .gitignore automatically excludes caches (__pycache__, .pytest_cache,
+  # .ruff_cache), virtualenvs (.venv, venv), local secrets (.env*), and Project-plan.md.
+  exclude:
+    - tests/**
+    - docs/**
+    - .agents/**
+
+variables:
+  env:
+    description: Target pipeline environment matching conf/<env>.yml (dev or prod).
+    default: dev
+  catalog:
+    description: Unity Catalog catalog for catalog-level environment isolation.
+    default: ns_delay_dev
+  config_dir:
+    description: Workspace path to the synced conf/ directory.
+    default: ${workspace.file_path}/conf
+  serverless_environment_version:
+    description: Databricks Serverless Jobs environment version.
+    default: "4"
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      # 换成你 Free Edition 的地址，或者删掉这行让 CLI 自动用 auth login 的默认地址
+      host: https://dbc-e8b8d74e-73b3.cloud.databricks.com
+    variables:
+      env: dev
+      catalog: ns_delay_dev
+
+  # Placeholder production target for single-workspace multi-catalog isolation
+  # (full prod schedule & multi-task DAG arrive in Stage F / Block #37).
+  prod:
+    mode: production
+    workspace:
+      host: https://dbc-e8b8d74e-73b3.cloud.databricks.com
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    run_as:
+      user_name: ${workspace.current_user.userName}
+    variables:
+      env: prod
+      catalog: ns_delay_prod
