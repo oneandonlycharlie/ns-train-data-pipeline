@@ -1,26 +1,21 @@
 # Development environment overlay for ns_delay.
-# Exact Unity Catalog catalog/schema/volume names are provisional and will be
-# finalized after Block #2 (Platform & Data Source Feasibility Verification).
+# Unity Catalog catalog/schema/volume coordinates finalized in Block #2
+# (see docs/feasibility.md).
+# Environments are isolated at the Unity Catalog catalog level (ns_delay_dev
+# for dev, ns_delay_prod for prod), while clean layer schemas (bronze, silver,
+# gold, ops) are inherited from conf/base.yml.
 
 env: dev
 
 databricks:
-  # Default Unity Catalog catalog name in Databricks Free Edition (3-level namespace:
-  # <catalog>.<schema>.<table>). Named "workspace" by Databricks, but distinct from
-  # the Workspace compute/UI environment itself.
-  catalog: workspace
+  # Dedicated development Unity Catalog catalog (3-level namespace:
+  # <catalog>.<schema>.<table>). Provisioned via CREATE CATALOG IF NOT EXISTS
+  # ns_delay_dev using Databricks Free Edition default managed storage.
+  catalog: ns_delay_dev
   # Unity Catalog Volume coordinates for raw/non-tabular landing files, resolving to
-  # /Volumes/<catalog>/<volume_schema>/<volume_name> (combined with volume_paths in base.yml).
-  volume_schema: dev_bronze
+  # /Volumes/ns_delay_dev/bronze/raw_files (combined with volume_paths in base.yml).
+  volume_schema: bronze
   volume_name: raw_files
-
-# Unity Catalog schemas (synonymous with Spark SQL databases).
-# Prefixed with dev_ to isolate environments within the single default catalog.
-schemas:
-  bronze: dev_bronze
-  silver: dev_silver
-  gold: dev_gold
-  ops: dev_ops
 
 logging:
   level: DEBUG
