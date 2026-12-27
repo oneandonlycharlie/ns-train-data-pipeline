@@ -52,8 +52,8 @@ class RunResult(BaseModel):
             return None
         return (self.finished_at - self.started_at).total_seconds()
 
-
-EntrypointFn = Callable[[AppConfig], RunResult]
+# contract for any function that takes in AppConfig and returns RunResult
+EntrypointFn = Callable[[AppConfig], RunResult] 
 
 
 @runtime_checkable
