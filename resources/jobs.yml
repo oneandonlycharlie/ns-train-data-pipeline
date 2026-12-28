@@ -1,0 +1,39 @@
+# Databricks Asset Bundle job definitions (Block #3).
+# Databricks Free Edition is Serverless-only: do NOT add classic cluster specs
+# (new_cluster, job_clusters, existing_cluster_id).
+
+resources:
+  jobs:
+    ns_delay_smoke_test:
+      name: ns_delay_smoke_test
+      description: >-
+        Block #3 smoke-test job validating DABs workspace sync, thin notebook
+        launcher (notebooks/run_config.py), structured stdout logging, and
+        ops.run_log Delta audit persistence.
+      max_concurrent_runs: 1
+
+      environments:
+        - environment_key: ns_delay_serverless
+          spec:
+            environment_version: ${var.serverless_environment_version}
+            dependencies:
+              - pydantic>=2.0,<3.0
+              - PyYAML>=6.0,<7.0
+
+      tasks:
+        - task_key: smoke_test
+          description: Run ns_delay.entrypoints.smoke_test via the thin launcher notebook.
+          environment_key: ns_delay_serverless
+          notebook_task:
+            notebook_path: ../notebooks/run_config.py
+            base_parameters:
+              env: ${var.env}
+              entrypoint: smoke_test
+              bundle_root: ${workspace.file_path}
+              config_dir: ${var.config_dir}
+              params_json: '{"bundle_target": "${bundle.target}", "catalog": "${var.catalog}"}'
+
+      tags:
+        project: ns_delay
+        env: ${var.env}
+        managed_by: databricks_asset_bundles

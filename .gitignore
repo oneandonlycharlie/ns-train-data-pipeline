@@ -1,0 +1,25 @@
+Project-plan.md
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+dist/
+build/
+
+# Testing & linting
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Databricks Asset Bundles & local secrets
+.databricks/
+.env
+.env.*
+*.local.yml
+
+# OS
+.DS_Store
