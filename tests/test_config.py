@@ -16,9 +16,10 @@ from ns_delay.config import (
     ConfigFileNotFoundError,
     ConfigValidationError,
     deep_merge,
+    expand_year_month_range,
     load_config,
+    validate_year_month,
 )
-from ns_delay.config.config import expand_year_month_range
 from ns_delay.entrypoints import EntrypointModule, RunResult, RunStatus
 
 
@@ -30,6 +31,10 @@ def _minimal_base() -> dict[str, Any]:
             "silver": "silver",
             "gold": "gold",
             "ops": "ops",
+        },
+        "pipeline": {
+            "ns_services_columns": {"Stop:RDT-ID": "stop_rdt_id"},
+            "ns_services_csv_options": {"header": "true", "nullValue": ""},
         },
     }
 
@@ -71,6 +76,9 @@ class TestRealRepoConfig:
             == "https://opendata.rijdendetreinen.nl/public/services/services-{year_month}.csv.gz"
         )
         assert dev_config.pipeline.bronze_year_months == ()
+        assert len(dev_config.pipeline.ns_services_columns) == 20
+        assert dev_config.pipeline.ns_services_columns["Stop:Station code"] == "stop_station_code"
+        assert dev_config.pipeline.ns_services_csv_options["nullValue"] == ""
         assert dev_config.logging.level == "DEBUG"
 
     def test_fqn_and_table_fqn_helpers(self, dev_config: AppConfig) -> None:
@@ -164,6 +172,14 @@ class TestConfigValidationErrors:
                 "schemas.bronze",
                 lambda b, d: b["schemas"].pop("bronze"),
             ),
+            (
+                "pipeline.ns_services_columns",
+                lambda b, d: b["pipeline"].pop("ns_services_columns"),
+            ),
+            (
+                "pipeline.ns_services_csv_options",
+                lambda b, d: b["pipeline"].pop("ns_services_csv_options"),
+            ),
         ],
     )
     def test_missing_required_field_raises_clear_error(
@@ -200,7 +216,7 @@ class TestConfigValidationErrors:
 
     def test_invalid_timezone_is_rejected(self, make_config_dir: Any) -> None:
         base = _minimal_base()
-        base["pipeline"] = {"timezone": "Mars/Olympus_Mons"}
+        base["pipeline"]["timezone"] = "Mars/Olympus_Mons"
         cfg_dir = make_config_dir(base, _minimal_dev())
 
         with pytest.raises(ConfigValidationError, match="pipeline.timezone"):
@@ -208,7 +224,7 @@ class TestConfigValidationErrors:
 
     def test_reversed_time_window_is_rejected(self, make_config_dir: Any) -> None:
         base = _minimal_base()
-        base["pipeline"] = {"morning_peak": {"start": "09:00", "end": "06:30"}}
+        base["pipeline"]["morning_peak"] = {"start": "09:00", "end": "06:30"}
         cfg_dir = make_config_dir(base, _minimal_dev())
 
         with pytest.raises(ConfigValidationError, match="morning_peak"):
@@ -227,7 +243,7 @@ class TestConfigValidationErrors:
         self, make_config_dir: Any, bad_template: str
     ) -> None:
         base = _minimal_base()
-        base["pipeline"] = {"ns_services_url_template": bad_template}
+        base["pipeline"]["ns_services_url_template"] = bad_template
         cfg_dir = make_config_dir(base, _minimal_dev())
 
         with pytest.raises(ConfigValidationError, match="ns_services_url_template"):
@@ -237,7 +253,7 @@ class TestConfigValidationErrors:
         self, make_config_dir: Any
     ) -> None:
         base = _minimal_base()
-        base["pipeline"] = {"bronze_year_months": ["2023-01", " 2026-10 ", "2026-11"]}
+        base["pipeline"]["bronze_year_months"] = ["2023-01", " 2026-10 ", "2026-11"]
         cfg_dir = make_config_dir(base, _minimal_dev())
 
         cfg = load_config(env="dev", config_dir=cfg_dir)
@@ -251,7 +267,7 @@ class TestConfigValidationErrors:
         self, make_config_dir: Any, bad_year_month: str
     ) -> None:
         base = _minimal_base()
-        base["pipeline"] = {"bronze_year_months": [bad_year_month]}
+        base["pipeline"]["bronze_year_months"] = [bad_year_month]
         cfg_dir = make_config_dir(base, _minimal_dev())
 
         with pytest.raises(ConfigValidationError, match="bronze_year_months"):
@@ -271,12 +287,34 @@ class TestConfigValidationErrors:
         assert expand_year_month_range("2026-11", "2026-11") == ("2026-11",)
 
     def test_expand_year_month_range_rejects_invalid_bounds(self) -> None:
+        assert validate_year_month(" 2026-11 ") == "2026-11"
         with pytest.raises(ValueError, match="must not be after"):
             expand_year_month_range("2024-02", "2023-11")
         with pytest.raises(ValueError, match="start_year_month"):
             expand_year_month_range("2026-13", "2026-12")
         with pytest.raises(ValueError, match="end_year_month"):
             expand_year_month_range("2026-01", "2026-1")
+
+    def test_ns_services_columns_and_csv_options_validation(self, make_config_dir: Any) -> None:
+        base = _minimal_base()
+        base["pipeline"]["ns_services_columns"] = {}
+        with pytest.raises(ConfigValidationError, match="ns_services_columns"):
+            load_config(env="dev", config_dir=make_config_dir(base, _minimal_dev()))
+
+        base = _minimal_base()
+        base["pipeline"]["ns_services_columns"] = {"A": "dup_col", "B": "dup_col"}
+        with pytest.raises(ConfigValidationError, match="duplicate target column"):
+            load_config(env="dev", config_dir=make_config_dir(base, _minimal_dev()))
+
+        base = _minimal_base()
+        base["pipeline"]["ns_services_columns"] = {"A": "Bad-Name"}
+        with pytest.raises(ConfigValidationError, match="snake_case"):
+            load_config(env="dev", config_dir=make_config_dir(base, _minimal_dev()))
+
+        base = _minimal_base()
+        base["pipeline"]["ns_services_csv_options"] = {}
+        with pytest.raises(ConfigValidationError, match="ns_services_csv_options"):
+            load_config(env="dev", config_dir=make_config_dir(base, _minimal_dev()))
 
     def test_missing_env_file_raises_not_found(self, conf_dir: Path) -> None:
         with pytest.raises(ConfigFileNotFoundError, match="staging.yml"):
