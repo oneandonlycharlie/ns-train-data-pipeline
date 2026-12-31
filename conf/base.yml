@@ -56,6 +56,36 @@ pipeline:
   wilson_confidence_level: 0.95
   ns_services_url_template: "https://opendata.rijdendetreinen.nl/public/services/services-{year_month}.csv.gz"
   bronze_year_months: []
+  ns_services_columns:
+    "Service:RDT-ID": service_rdt_id
+    "Service:Date": service_date
+    "Service:Type": service_type
+    "Service:Company": service_company
+    "Service:Train number": service_train_number
+    "Service:Completely cancelled": service_completely_cancelled
+    "Service:Partly cancelled": service_partly_cancelled
+    "Service:Maximum delay": service_maximum_delay
+    "Stop:RDT-ID": stop_rdt_id
+    "Stop:Station code": stop_station_code
+    "Stop:Station name": stop_station_name
+    "Stop:Arrival time": stop_arrival_time
+    "Stop:Arrival delay": stop_arrival_delay
+    "Stop:Arrival cancelled": stop_arrival_cancelled
+    "Stop:Departure time": stop_departure_time
+    "Stop:Departure delay": stop_departure_delay
+    "Stop:Departure cancelled": stop_departure_cancelled
+    "Stop:Platform change": stop_platform_change
+    "Stop:Planned platform": stop_planned_platform
+    "Stop:Actual platform": stop_actual_platform
+  ns_services_csv_options:
+    header: "true"
+    sep: ","
+    quote: '"'
+    escape: '"'
+    encoding: "UTF-8"
+    multiLine: "false"
+    nullValue: ""
+    mode: "PERMISSIVE"
 
 logging:
   level: INFO
