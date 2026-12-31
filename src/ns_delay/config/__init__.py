@@ -17,8 +17,10 @@ from ns_delay.config.config import (
     VolumePathsConfig,
     deep_merge,
     default_config_dir,
+    expand_year_month_range,
     load_config,
     load_yaml_file,
+    validate_year_month,
 )
 
 __all__ = [
@@ -38,6 +40,8 @@ __all__ = [
     "VolumePathsConfig",
     "deep_merge",
     "default_config_dir",
+    "expand_year_month_range",
     "load_config",
     "load_yaml_file",
+    "validate_year_month",
 ]
