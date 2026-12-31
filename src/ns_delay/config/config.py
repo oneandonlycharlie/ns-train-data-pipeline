@@ -53,7 +53,8 @@ def _validate_identifier(value: str, field_label: str) -> str:
     return cleaned
 
 
-def _validate_year_month(value: str, field_label: str) -> str:
+def validate_year_month(value: str, field_label: str = "year_month") -> str:
+    """Validate and normalize a YYYY-MM string (e.g. '2026-11')."""
     if not isinstance(value, str):
         raise ValueError(f"{field_label} must be a YYYY-MM string (got {type(value).__name__})")
     cleaned = value.strip()
@@ -67,8 +68,8 @@ def _validate_year_month(value: str, field_label: str) -> str:
 
 def expand_year_month_range(start_year_month: str, end_year_month: str) -> tuple[str, ...]:
     """Expand an inclusive YYYY-MM range across years into ordered YYYY-MM strings."""
-    start = _validate_year_month(start_year_month, "start_year_month")
-    end = _validate_year_month(end_year_month, "end_year_month")
+    start = validate_year_month(start_year_month, "start_year_month")
+    end = validate_year_month(end_year_month, "end_year_month")
     if start > end:
         raise ValueError(
             f"start_year_month ('{start}') must not be after end_year_month ('{end}')"
@@ -230,6 +231,8 @@ class PipelineConfig(_StrictModel):
         min_length=1,
     )
     bronze_year_months: tuple[str, ...] = ()
+    ns_services_columns: dict[str, str]
+    ns_services_csv_options: dict[str, str]
 
     @field_validator("timezone")
     @classmethod
@@ -254,8 +257,36 @@ class PipelineConfig(_StrictModel):
     @classmethod
     def _check_bronze_year_months(cls, value: tuple[str, ...]) -> tuple[str, ...]:
         return tuple(
-            _validate_year_month(raw_ym, "pipeline.bronze_year_months") for raw_ym in value
+            validate_year_month(raw_ym, "pipeline.bronze_year_months") for raw_ym in value
         )
+
+    @field_validator("ns_services_columns")
+    @classmethod
+    def _check_ns_services_columns(cls, value: dict[str, str]) -> dict[str, str]:
+        if not value:
+            raise ValueError("pipeline.ns_services_columns must not be empty")
+        validated: dict[str, str] = {}
+        seen_targets: set[str] = set()
+        for raw_col, bronze_col in value.items():
+            if not raw_col.strip():
+                raise ValueError("pipeline.ns_services_columns keys must not be empty")
+            clean_target = _validate_identifier(
+                bronze_col, f"pipeline.ns_services_columns['{raw_col}']"
+            )
+            if clean_target in seen_targets:
+                raise ValueError(
+                    f"pipeline.ns_services_columns has duplicate target column '{clean_target}'"
+                )
+            seen_targets.add(clean_target)
+            validated[raw_col] = clean_target
+        return validated
+
+    @field_validator("ns_services_csv_options")
+    @classmethod
+    def _check_ns_services_csv_options(cls, value: dict[str, str]) -> dict[str, str]:
+        if not value or any(not key.strip() for key in value):
+            raise ValueError("pipeline.ns_services_csv_options must be a non-empty mapping")
+        return value
 
 
 class LoggingConfig(_StrictModel):
@@ -273,7 +304,7 @@ class AppConfig(_StrictModel):
     databricks: DatabricksConfig
     schemas: SchemasConfig
     tables: TablesConfig = Field(default_factory=TablesConfig)
-    pipeline: PipelineConfig = Field(default_factory=PipelineConfig)
+    pipeline: PipelineConfig
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
 
     def schema_for(self, layer: LayerName) -> str:
