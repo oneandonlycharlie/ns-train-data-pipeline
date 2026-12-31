@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import importlib.util
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from ns_delay.config import (
     deep_merge,
     load_config,
 )
+from ns_delay.config.config import expand_year_month_range
 from ns_delay.entrypoints import EntrypointModule, RunResult, RunStatus
 
 
@@ -64,6 +66,11 @@ class TestRealRepoConfig:
         assert dev_config.schemas.quarantine is None
         assert dev_config.pipeline.timezone == "Europe/Amsterdam"
         assert dev_config.pipeline.delay_threshold_minutes == 3
+        assert (
+            dev_config.pipeline.ns_services_url_template
+            == "https://opendata.rijdendetreinen.nl/public/services/services-{year_month}.csv.gz"
+        )
+        assert dev_config.pipeline.bronze_year_months == ()
         assert dev_config.logging.level == "DEBUG"
 
     def test_fqn_and_table_fqn_helpers(self, dev_config: AppConfig) -> None:
@@ -106,12 +113,16 @@ class TestConfigLayeringAndEnvVars:
             config_dir=conf_dir,
             overrides={
                 "databricks": {"catalog": "custom_cat"},
-                "pipeline": {"delay_threshold_minutes": 5},
+                "pipeline": {
+                    "delay_threshold_minutes": 5,
+                    "bronze_year_months": ["2023-01", "2026-10"],
+                },
                 "schemas": {"quarantine": "quarantine"},
             },
         )
         assert cfg.databricks.catalog == "custom_cat"
         assert cfg.pipeline.delay_threshold_minutes == 5
+        assert cfg.pipeline.bronze_year_months == ("2023-01", "2026-10")
         assert cfg.fqn("quarantine", "services") == "custom_cat.quarantine.services"
         # Non-overridden sibling keys from dev.yml remain intact
         assert cfg.databricks.volume_name == "raw_files"
@@ -202,6 +213,70 @@ class TestConfigValidationErrors:
 
         with pytest.raises(ConfigValidationError, match="morning_peak"):
             load_config(env="dev", config_dir=cfg_dir)
+
+    @pytest.mark.parametrize(
+        "bad_template",
+        [
+            "",
+            "   ",
+            "https://opendata.rijdendetreinen.nl/public/services/services.csv.gz",
+            "https://opendata.rijdendetreinen.nl/public/services/services-{month}.csv.gz",
+        ],
+    )
+    def test_ns_services_url_template_requires_year_month_placeholder(
+        self, make_config_dir: Any, bad_template: str
+    ) -> None:
+        base = _minimal_base()
+        base["pipeline"] = {"ns_services_url_template": bad_template}
+        cfg_dir = make_config_dir(base, _minimal_dev())
+
+        with pytest.raises(ConfigValidationError, match="ns_services_url_template"):
+            load_config(env="dev", config_dir=cfg_dir)
+
+    def test_bronze_year_months_accepts_valid_values_and_trims_whitespace(
+        self, make_config_dir: Any
+    ) -> None:
+        base = _minimal_base()
+        base["pipeline"] = {"bronze_year_months": ["2023-01", " 2026-10 ", "2026-11"]}
+        cfg_dir = make_config_dir(base, _minimal_dev())
+
+        cfg = load_config(env="dev", config_dir=cfg_dir)
+        assert cfg.pipeline.bronze_year_months == ("2023-01", "2026-10", "2026-11")
+
+    @pytest.mark.parametrize(
+        "bad_year_month",
+        ["2026-13", "2026-00", "2026-1", "26-11", "not-a-month", ""],
+    )
+    def test_bronze_year_months_rejects_invalid_values(
+        self, make_config_dir: Any, bad_year_month: str
+    ) -> None:
+        base = _minimal_base()
+        base["pipeline"] = {"bronze_year_months": [bad_year_month]}
+        cfg_dir = make_config_dir(base, _minimal_dev())
+
+        with pytest.raises(ConfigValidationError, match="bronze_year_months"):
+            load_config(env="dev", config_dir=cfg_dir)
+
+    def test_expand_year_month_range_across_years(self) -> None:
+        assert expand_year_month_range("2023-11", "2024-02") == (
+            "2023-11",
+            "2023-12",
+            "2024-01",
+            "2024-02",
+        )
+        full_range = expand_year_month_range("2023-01", "2026-11")
+        assert len(full_range) == 47
+        assert full_range[0] == "2023-01"
+        assert full_range[-1] == "2026-11"
+        assert expand_year_month_range("2026-11", "2026-11") == ("2026-11",)
+
+    def test_expand_year_month_range_rejects_invalid_bounds(self) -> None:
+        with pytest.raises(ValueError, match="must not be after"):
+            expand_year_month_range("2024-02", "2023-11")
+        with pytest.raises(ValueError, match="start_year_month"):
+            expand_year_month_range("2026-13", "2026-12")
+        with pytest.raises(ValueError, match="end_year_month"):
+            expand_year_month_range("2026-01", "2026-1")
 
     def test_missing_env_file_raises_not_found(self, conf_dir: Path) -> None:
         with pytest.raises(ConfigFileNotFoundError, match="staging.yml"):
@@ -302,3 +377,100 @@ class TestModuleDependencyDirection:
                             )
 
         assert not violations, "Module dependency violations found:\n" + "\n".join(violations)
+
+
+def _load_launcher_module(repo_root: Path) -> Any:
+    launcher_path = repo_root / "notebooks" / "run_config.py"
+    spec = importlib.util.spec_from_file_location("ns_delay_run_config_test", launcher_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class TestLauncherParamsOverrides:
+    """Verify notebooks/run_config.py bridges year_months or range params into AppConfig."""
+
+    def test_empty_or_non_override_params_produce_no_overrides(
+        self, repo_root: Path, conf_dir: Path
+    ) -> None:
+        launcher = _load_launcher_module(repo_root)
+        assert launcher.extract_config_overrides({}) == {}
+        assert (
+            launcher.extract_config_overrides({"bundle_target": "dev", "catalog": "ns_delay_dev"})
+            == {}
+        )
+        assert launcher.extract_config_overrides({"year_months": ""}) == {}
+        assert launcher.extract_config_overrides({"year_months": None}) == {}
+        assert (
+            launcher.extract_config_overrides({"start_year_month": "", "end_year_month": ""})
+            == {}
+        )
+
+        cfg = load_config(env="dev", config_dir=conf_dir, overrides=None)
+        assert cfg.pipeline.bronze_year_months == ()
+
+    def test_year_months_list_and_csv_string_override_config(
+        self, repo_root: Path, conf_dir: Path
+    ) -> None:
+        launcher = _load_launcher_module(repo_root)
+
+        list_overrides = launcher.extract_config_overrides(
+            {"year_months": ["2023-01", " 2026-10 "], "bundle_target": "dev"}
+        )
+        assert list_overrides == {"pipeline": {"bronze_year_months": ["2023-01", "2026-10"]}}
+        cfg_from_list = load_config(env="dev", config_dir=conf_dir, overrides=list_overrides)
+        assert cfg_from_list.pipeline.bronze_year_months == ("2023-01", "2026-10")
+
+        csv_overrides = launcher.extract_config_overrides(
+            {"year_months": "2023-01, 2026-10 ,2026-11"}
+        )
+        assert csv_overrides == {
+            "pipeline": {"bronze_year_months": ["2023-01", "2026-10", "2026-11"]}
+        }
+        cfg_from_csv = load_config(env="dev", config_dir=conf_dir, overrides=csv_overrides)
+        assert cfg_from_csv.pipeline.bronze_year_months == ("2023-01", "2026-10", "2026-11")
+
+    def test_start_and_end_year_month_range_overrides_config(
+        self, repo_root: Path, conf_dir: Path
+    ) -> None:
+        launcher = _load_launcher_module(repo_root)
+
+        overrides = launcher.extract_config_overrides(
+            {"start_year_month": "2023-11", "end_year_month": "2024-02"}
+        )
+        assert overrides == {
+            "pipeline": {"bronze_year_months": ["2023-11", "2023-12", "2024-01", "2024-02"]}
+        }
+        cfg = load_config(env="dev", config_dir=conf_dir, overrides=overrides)
+        assert cfg.pipeline.bronze_year_months == ("2023-11", "2023-12", "2024-01", "2024-02")
+
+        full_overrides = launcher.extract_config_overrides(
+            {"start_year_month": "2023-01", "end_year_month": "2026-11"}
+        )
+        assert len(full_overrides["pipeline"]["bronze_year_months"]) == 47
+
+    def test_invalid_or_conflicting_year_month_params_raise_value_error(
+        self, repo_root: Path
+    ) -> None:
+        launcher = _load_launcher_module(repo_root)
+        with pytest.raises(ValueError, match="year_months"):
+            launcher.extract_config_overrides({"year_months": 202611})
+        with pytest.raises(ValueError, match="year_months"):
+            launcher.extract_config_overrides({"year_months": ["2026-11", 123]})
+        with pytest.raises(ValueError, match="cannot combine"):
+            launcher.extract_config_overrides(
+                {
+                    "year_months": ["2023-01"],
+                    "start_year_month": "2023-01",
+                    "end_year_month": "2023-02",
+                }
+            )
+        with pytest.raises(ValueError, match="both 'start_year_month' and 'end_year_month'"):
+            launcher.extract_config_overrides({"start_year_month": "2023-01"})
+        with pytest.raises(ValueError, match="both 'start_year_month' and 'end_year_month'"):
+            launcher.extract_config_overrides({"end_year_month": "2023-02"})
+        with pytest.raises(ValueError, match="must not be after"):
+            launcher.extract_config_overrides(
+                {"start_year_month": "2024-02", "end_year_month": "2023-11"}
+            )
