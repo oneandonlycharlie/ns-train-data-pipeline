@@ -18,6 +18,16 @@ project (`ns_delay`).
 > For detailed task, deliverable, and acceptance specs for every block (#1–#46),
 > read [references/plan-blocks.md](./references/plan-blocks.md).
 
+## Hard Rules (Owner Policy)
+
+- **No `git commit` or `git push`**: Agents may only generate/edit code, docs,
+  and tests — **NEVER run `git commit` or `git push`** (all commits and pushes
+  are performed exclusively by the owner; leave changes uncommitted in the
+  working tree).
+- **Concise & Minimal (MVP-first)**: Keep all documentation and code as concise
+  and minimal as possible — avoid bloated prose, unused columns/config,
+  speculative abstractions, or premature edge-case boilerplate.
+
 ## Core Technical Constraints
 
 - **100% Free Tier**: Databricks Free Edition (including Lakebase), Unity
@@ -84,7 +94,9 @@ Follow this workflow whenever working on a block:
    - Keep configuration in `conf/*.yml` (never hardcode catalog/schema/paths or
      secrets in Python code).
    - Write pure, unit-testable functions for transforms and quality logic.
-   - Never commit secrets or credentials to the repository.
+   - Never put secrets or credentials into repository files, and **never run
+     `git commit` or `git push`** (leave changes in the working tree for the
+     owner).
 4. **Verify acceptance criteria**: Every block is only complete when every
    acceptance check passes (e.g., `pytest`, `ruff check`, `databricks bundle validate`,
    manual/automated verification queries).
