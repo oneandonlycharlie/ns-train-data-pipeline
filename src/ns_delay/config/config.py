@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 _IDENTIFIER_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _TIME_HHMM_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+_YEAR_MONTH_RE = re.compile(r"^\d{4}-(?:0[1-9]|1[0-2])$")
 
 LayerName = Literal["bronze", "silver", "gold", "ops", "quarantine"]
 EnvironmentName = Literal["dev", "prod", "test"]
@@ -50,6 +51,34 @@ def _validate_identifier(value: str, field_label: str) -> str:
             "and contain only lowercase letters, digits, and underscores)"
         )
     return cleaned
+
+
+def _validate_year_month(value: str, field_label: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError(f"{field_label} must be a YYYY-MM string (got {type(value).__name__})")
+    cleaned = value.strip()
+    if not _YEAR_MONTH_RE.match(cleaned):
+        raise ValueError(
+            f"{field_label} contains invalid year-month '{value}' "
+            "(expected YYYY-MM, e.g. '2026-11')"
+        )
+    return cleaned
+
+
+def expand_year_month_range(start_year_month: str, end_year_month: str) -> tuple[str, ...]:
+    """Expand an inclusive YYYY-MM range across years into ordered YYYY-MM strings."""
+    start = _validate_year_month(start_year_month, "start_year_month")
+    end = _validate_year_month(end_year_month, "end_year_month")
+    if start > end:
+        raise ValueError(
+            f"start_year_month ('{start}') must not be after end_year_month ('{end}')"
+        )
+
+    start_year, start_month = map(int, start.split("-"))
+    end_year, end_month = map(int, end.split("-"))
+    start_idx = start_year * 12 + (start_month - 1)
+    end_idx = end_year * 12 + (end_month - 1)
+    return tuple(f"{idx // 12:04d}-{(idx % 12) + 1:02d}" for idx in range(start_idx, end_idx + 1))
 
 
 class _StrictModel(BaseModel):
@@ -196,6 +225,11 @@ class PipelineConfig(_StrictModel):
     )
     weather_source: WeatherSourceName = "knmi"
     wilson_confidence_level: float = Field(default=0.95, gt=0.0, lt=1.0)
+    ns_services_url_template: str = Field(
+        default="https://opendata.rijdendetreinen.nl/public/services/services-{year_month}.csv.gz",
+        min_length=1,
+    )
+    bronze_year_months: tuple[str, ...] = ()
 
     @field_validator("timezone")
     @classmethod
@@ -205,6 +239,23 @@ class PipelineConfig(_StrictModel):
         except (ZoneInfoNotFoundError, KeyError, ValueError) as exc:
             raise ValueError(f"Unknown IANA timezone: '{value}'") from exc
         return value
+
+    @field_validator("ns_services_url_template")
+    @classmethod
+    def _check_ns_services_url_template(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned or "{year_month}" not in cleaned:
+            raise ValueError(
+                "pipeline.ns_services_url_template must be non-empty and contain '{year_month}'"
+            )
+        return cleaned
+
+    @field_validator("bronze_year_months")
+    @classmethod
+    def _check_bronze_year_months(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(
+            _validate_year_month(raw_ym, "pipeline.bronze_year_months") for raw_ym in value
+        )
 
 
 class LoggingConfig(_StrictModel):
